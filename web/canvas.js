@@ -1,6 +1,6 @@
 // The workflow canvas: a tree of the dataset choice, the steps, the decisions and the answer.
 
-const C = { nodes: [], host: null, world: null, svg: null, height: 320, shape: "" };
+const C = { nodes: [], els: {}, paths: {}, host: null, world: null, svg: null, height: 320, shape: "", raf: 0, settle: 0 };
 const SVG = "http://www.w3.org/2000/svg";
 
 function planReady() {
@@ -125,6 +125,8 @@ function nodeEl(node) {
 }
 
 function clickNode(node) {
+  const stage = S.anim && S.anim.stages[S.anim.i];
+  if (stage && stage.node === node.id) return animToggle();   // the node that is playing: pause or resume
   if (node.kind === "dataset") select({ kind: "dataset" });
   else if (node.kind === "decision") select({ kind: "decision", id: node.decision.id });
   else if (node.kind === "step") select({ kind: "step", id: node.id });
@@ -150,13 +152,32 @@ function place() {
       const moved = S.moved[n.id] || { dx: 0, dy: 0 };
       n.x = x + moved.dx;
       n.y = y + moved.dy;
+      if (n.snap) n.el.style.transition = "none";   // a node that opens or closes changes size in place
       n.el.style.left = n.x + "px";
       n.el.style.top = n.y + "px";
+      if (n.snap) { void n.el.offsetWidth; n.el.style.transition = ""; n.snap = false; }
       x += n.w + 28;
     }
     y += Math.max(...row.map((n) => n.h)) + 38;
   }
-  drawEdges();
+  followEdges();
+}
+
+// Nodes glide to their place; the edges are redrawn on every frame until they have arrived.
+function followEdges(ms = 650) {
+  const until = performance.now() + ms;
+  cancelAnimationFrame(C.raf);
+  const tick = () => {
+    drawEdges();
+    if (performance.now() < until) C.raf = requestAnimationFrame(tick);
+  };
+  tick();
+}
+
+// Lay the nodes out again once rows inside the open node have finished folding away.
+function settleLater() {
+  clearTimeout(C.settle);
+  C.settle = setTimeout(() => { if (S.anim && C.host.isConnected) place(); }, 560);
 }
 
 function bounds() {
@@ -169,20 +190,33 @@ function drawEdges() {
   const byId = Object.fromEntries(C.nodes.map((n) => [n.id, n]));
   const stage = S.anim && S.anim.stages[S.anim.i];
   const ready = planReady();
-  const marker = (name, fill) => `<marker id="arrow-${name}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="${fill}" stroke="none"/></marker>`;
-  let html = `<defs>${marker("plain", "#c3c8d6")}${marker("ready", "#4a36d6")}${marker("done", "#1c9a55")}</defs>`;
+  if (!C.svg.firstChild) {
+    const marker = (name, fill) => `<marker id="arrow-${name}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="${fill}" stroke="none"/></marker>`;
+    C.svg.innerHTML = `<defs>${marker("plain", "#c3c8d6")}${marker("ready", "#4a36d6")}${marker("done", "#1c9a55")}</defs>`;
+    C.paths = {};
+  }
+  const seen = new Set();
   for (const n of C.nodes) {
     for (const p of n.parents.map((id) => byId[id]).filter(Boolean)) {
-      const x1 = p.x + p.w / 2, y1 = p.y + p.h, x2 = n.x + n.w / 2, y2 = n.y - 2, mid = (y1 + y2) / 2;
+      const a = p.el, b = n.el;   // where the nodes are right now, also while they move
+      const x1 = a.offsetLeft + a.offsetWidth / 2, y1 = a.offsetTop + a.offsetHeight;
+      const x2 = b.offsetLeft + b.offsetWidth / 2, y2 = b.offsetTop - 2, mid = (y1 + y2) / 2;
       const built = S.run && (n.kind === "answer" ? S.run.answer : S.run.built[n.id] || (n.kind === "decision" && S.run.built[n.decision.at]));
       let kind = built ? "done" : ready && !n.pending ? "ready" : "plain";
       let cls = kind;
       if (stage) cls += stage.node === n.id ? " flow" : " dim";
       if (stage && stage.node === n.id) kind = "ready";
-      html += `<path class="${cls}" marker-end="url(#arrow-${kind})" d="M${x1} ${y1} C${x1} ${mid}, ${x2} ${mid}, ${x2} ${y2}"/>`;
+      const key = p.id + ">" + n.id;
+      const path = (C.paths[key] ||= C.svg.appendChild(document.createElementNS(SVG, "path")));
+      seen.add(key);
+      if (path.getAttribute("class") !== cls) path.setAttribute("class", cls);
+      path.setAttribute("marker-end", `url(#arrow-${kind})`);
+      path.setAttribute("d", `M${x1} ${y1} C${x1} ${mid}, ${x2} ${mid}, ${x2} ${y2}`);
     }
   }
-  C.svg.innerHTML = html;
+  for (const key of Object.keys(C.paths)) {
+    if (!seen.has(key)) { C.paths[key].remove(); delete C.paths[key]; }
+  }
 }
 
 function applyView(glide) {
@@ -198,12 +232,17 @@ function fit(glide) {
   applyView(glide);
 }
 
+// Bring the playing node to the middle, leaving room for a part of the nodes above and below it
+// so that they can be clicked.
 function focusNode(id) {
   const n = C.nodes.find((x) => x.id === id);
   if (!n) return;
   const width = C.host.clientWidth;
-  const k = Math.min(1, (width - 60) / n.w, (C.height - 60) / n.h);
-  S.view = { k, x: width / 2 - (n.x + n.w / 2) * k, y: Math.max(44, (C.height - n.h * k) / 2) - n.y * k };
+  const above = n.parents.length ? 80 : 48;
+  const below = C.nodes.some((x) => x.parents.includes(n.id)) ? 80 : 16;
+  const room = C.height - above - below;
+  const k = Math.min(1, (width - 60) / n.w, room / n.h);
+  S.view = { k, x: width / 2 - (n.x + n.w / 2) * k, y: above + (room - n.h * k) / 2 - n.y * k };
   applyView(true);
 }
 
@@ -223,7 +262,7 @@ function zoomBy(factor, cx, cy) {
 function createPlan() {
   C.svg = document.createElementNS(SVG, "svg");
   C.svg.setAttribute("class", "edges");
-  C.world = h("div", { class: "world" });
+  C.world = h("div", { class: "world" }, C.svg);
   C.host = h("div", { class: "canvas", id: "canvas" }, C.world,
     h("div", { class: "tools", id: "tools" }),
     h("div", { class: "zoom" },
@@ -239,17 +278,32 @@ function createPlan() {
 function renderCanvas() {
   if (!C.host || !C.host.isConnected) return;
   C.nodes = buildGraph();
-  C.world.replaceChildren(C.svg);
+  // Nodes keep their element from one rendering to the next, so they can move and change smoothly.
+  const before = C.els;
+  C.els = {};
   for (const n of C.nodes) {
-    n.el = nodeEl(n);
-    C.world.append(n.el);
+    const fresh = nodeEl(n);
+    let el = before[n.id];
+    if (el) {
+      n.snap = el.classList.contains("open") !== fresh.classList.contains("open");
+      el.className = fresh.className;
+      el.title = fresh.title;
+      el.replaceChildren(...fresh.childNodes);
+    } else {
+      el = fresh;
+      el.classList.add("fresh");
+      C.world.append(el);
+    }
+    n.el = C.els[n.id] = el;
   }
+  for (const id of Object.keys(before)) if (!C.els[id]) before[id].remove();
   place();
 
   const running = S.run && S.run.status === "running";
   const b = bounds();
-  const wanted = S.anim ? Math.max(b.h + 110, 460) : b.h + 96;
-  C.height = Math.round(Math.max(230, Math.min(wanted, window.innerHeight * (S.anim ? 0.56 : 0.66))));
+  C.height = S.anim   // one height for the whole animation, so the page holds still
+    ? Math.round(Math.min(Math.max(window.innerHeight * 0.56, 360), 620))
+    : Math.round(Math.max(230, Math.min(b.h + 96, window.innerHeight * 0.66)));
   C.host.style.height = C.height + "px";
 
   const shape = C.nodes.map((n) => n.id + ":" + n.h).join("|");
@@ -292,6 +346,7 @@ function attachPointer() {
     if (!drag.moved && Math.hypot(dx, dy) < 4) return;
     drag.moved = true;
     if (drag.node && !S.anim) {
+      C.host.classList.add("dragging");
       S.moved[drag.node.id] = { dx: drag.start.dx + dx / S.view.k, dy: drag.start.dy + dy / S.view.k };
       place();
     } else {
@@ -305,10 +360,10 @@ function attachPointer() {
   const end = () => {
     if (drag && !drag.moved && drag.node) clickNode(drag.node);
     drag = null;
-    C.host.classList.remove("panning");
+    C.host.classList.remove("panning", "dragging");
   };
   C.host.addEventListener("pointerup", end);
-  C.host.addEventListener("pointercancel", () => { drag = null; C.host.classList.remove("panning"); });
+  C.host.addEventListener("pointercancel", () => { drag = null; C.host.classList.remove("panning", "dragging"); });
   C.host.addEventListener("wheel", (e) => {
     if (!e.ctrlKey && !e.metaKey) return;
     e.preventDefault();

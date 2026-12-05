@@ -18,11 +18,11 @@ function miniTable(frame) {
     return mini;
   }
   const input = frame.input;
-  if (input.rows.length) {
-    mini.append(h("table", { class: "grid before" },
+  if (input.rows.length) {   // wrapped so that it can fold away once the rows have merged
+    mini.append(h("div", { class: "fold" }, h("div", null, h("table", { class: "grid before" },
       h("thead", null, h("tr", null, h("th", { class: "bar" }), input.columns.map((c) => h("th", null, c)))),
       h("tbody", null, input.rows.map((row) => h("tr", { "data-to": row.to },
-        h("td", { class: "bar", style: { background: color(row.c) } }), row.v.map((v) => cell(v)))))));
+        h("td", { class: "bar", style: { background: color(row.c) } }), row.v.map((v) => cell(v)))))))));
   }
   mini.append(h("table", { class: "grid after" }, head(frame.columns, false),
     h("tbody", null, frame.rows.map((row) => h("tr", null,
@@ -66,6 +66,7 @@ function applyPhase(animate) {
   mini.classList.toggle("merged", done.has("merge") || done.has("swap"));
   mini.classList.toggle("swapped", done.has("swap"));
   if (animate && done.has("merge") && !before) flyRows(mini);
+  settleLater();
 }
 
 // ---------------------------------------------------------------- stages
@@ -117,7 +118,7 @@ function buildStages(onlyStep) {
 
 function startAnim(onlyStep) {
   clearTimeout(S.anim && S.anim.timer);
-  S.anim = { stages: buildStages(onlyStep), single: !!onlyStep, i: 0, p: 0, playing: true, speed: S.anim ? S.anim.speed : 1, timer: null };
+  S.anim = { stages: buildStages(onlyStep), single: !!onlyStep, i: 0, p: 0, playing: true, speed: S.speed, timer: null };
   const plan = C.host.closest(".plan");
   plan.parentElement.scrollTop = plan.offsetTop - plan.parentElement.offsetTop - 8;   // keep the canvas in view
   showStage();
@@ -162,7 +163,14 @@ function animStep(delta) {
   const a = S.anim;
   if (!a) return;
   if (a.single) {
-    a.p = Math.max(0, Math.min(a.stages[0].phases.length - 1, a.p + delta));
+    const p = a.p + delta;
+    if (p < 0 || p >= a.stages[0].phases.length) {   // past either end: on to the neighboring step
+      const steps = activeSteps(S.workflow).filter((s) => S.run.answer.trace.steps[s.id]);
+      const next = steps[steps.findIndex((s) => s.id === a.stages[0].node) + delta];
+      if (next) select({ kind: "step", id: next.id });
+      return;
+    }
+    a.p = p;
     showPhase();
   } else {
     a.i = Math.max(0, Math.min(a.stages.length - 1, a.i + delta));
@@ -190,26 +198,34 @@ function animRestart() {
 
 function animSpeed() {
   const speeds = [1, 1.5, 2, 0.5];
-  S.anim.speed = speeds[(speeds.indexOf(S.anim.speed) + 1) % speeds.length];
+  S.anim.speed = S.speed = speeds[(speeds.indexOf(S.anim.speed) + 1) % speeds.length];
   renderPlayer();
   schedule();
 }
 
+const playerKey = (a) => [a.single, a.i, a.stages[a.i].node].join(":");
+const playerPosition = (a) => (a.single ? `${a.p + 1} / ${a.stages[a.i].phases.length}` : `${a.i + 1} / ${a.stages.length}`);
+
 function playerEl() {
   const a = S.anim;
   const stage = a.stages[a.i];
-  const position = a.single ? `${a.p + 1} / ${stage.phases.length}` : `${a.i + 1} / ${a.stages.length}`;
-  return h("div", { class: "player", id: "player" },
+  return h("div", { class: "player", id: "player", "data-key": playerKey(a) },
     h("div", { class: "ctl" },
       h("button", { class: "nav", title: "Back", onclick: () => animStep(-1) }, "‹"),
-      h("span", null, position),
+      h("span", { class: "pos" }, playerPosition(a)),
       h("button", { class: "nav", title: "Forward", onclick: () => animStep(1) }, "›"),
       h("span", { class: "gap" }),
       h("button", { title: "Restart", onclick: animRestart }, "⟲"),
-      h("button", { onclick: animToggle }, a.playing ? "❚❚ pause" : "▶ play"),
-      h("button", { title: "Speed", onclick: animSpeed }, a.speed + "×"),
+      h("button", { class: "toggle", onclick: animToggle }, a.playing ? "❚❚ pause" : "▶ play"),
+      h("button", { class: "speed", title: "Speed", onclick: animSpeed }, a.speed + "×"),
       h("button", { onclick: () => stopAnim() }, "✕ close")),
-    a.single ? null : h("div", { class: "segs" }, a.stages.map((_, i) => h("i", { class: i < a.i ? "past" : i === a.i ? "now" : "" }))),
+    a.single
+      ? h("div", { class: "jump" },   // every step is one click away, also when it is outside the view
+        activeSteps(S.workflow).map((s, i) => (S.run.answer.trace.steps[s.id]
+          ? h("button", { class: s.id === stage.node ? "on" : "", title: s.title, onclick: () => select({ kind: "step", id: s.id }) }, i + 1) : null)),
+        h("button", { class: "all", title: "Follow the rows through every step", onclick: () => select({ kind: "answer" }) }, "▶ all steps"))
+      : h("div", { class: "segs" }, a.stages.map((s, i) => h("i", { class: i < a.i ? "past" : i === a.i ? "now" : "", title: s.over + ": " + s.title,
+        onclick: () => { a.i = i; a.p = 0; a.playing = true; showStage(); } }))),
     h("p", { class: "over" }, stage.over),
     h("p", { class: "title" }, stage.title),
     stage.sub ? h("p", { class: "sub" }, stage.sub) : null,
@@ -218,9 +234,16 @@ function playerEl() {
     h("div", { class: "keys" }, "Space pause · ← → step · R restart · Esc close"));
 }
 
+// Within one stage only the highlighted line and the buttons change; the player itself stays.
 function renderPlayer() {
   const old = $("player");
-  if (old && S.anim) old.replaceWith(playerEl());
+  const a = S.anim;
+  if (!old || !a) return;
+  if (old.dataset.key !== playerKey(a)) return old.replaceWith(playerEl());
+  old.querySelector(".pos").textContent = playerPosition(a);
+  old.querySelector(".toggle").textContent = a.playing ? "❚❚ pause" : "▶ play";
+  old.querySelector(".speed").textContent = a.speed + "×";
+  old.querySelectorAll("ol li").forEach((li, i) => { li.className = i < a.p ? "past" : i === a.p ? "now" : ""; });
 }
 
 document.addEventListener("keydown", (e) => {

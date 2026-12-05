@@ -22,6 +22,7 @@ const S = {
   data: { dataset: null, table: null },
   preview: null,      // table whose example rows are shown for the inspected dataset
   showSql: false,
+  speed: 1,           // playback speed of the animations
 };
 
 const COLORS = ["#4a36d6", "#0d9488", "#d97706", "#db2777", "#2563eb", "#65a30d", "#9333ea", "#dc2626"];
