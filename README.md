@@ -11,6 +11,24 @@ SQLsight answers a data question with a workflow that you can steer and verify.
 - **Interactive workflow.** The steps of the agent are laid out as a tree on a canvas. A decision that changes the answer appears as a choice on the step it concerns, and each reading is previewed with the rows it produces. Any step can be edited in plain language.
 - **Data transformation animations.** After the workflow runs, an animation traces a few rows of the answer from the source tables through every step, so the answer can be checked without reading SQL.
 
+## Setup
+
+Requires Python 3.10 or later.
+
+```bash
+git clone https://github.com/magic-YuanTian/SQLsight-demo.git
+cd SQLsight-demo
+pip install -r requirements.txt
+```
+
+1. Place the SQLite databases to query in `databases/`, one file per dataset.
+2. Configure the language model through the environment: `LLM_BASE_URL`, `LLM_MODEL` and `LLM_API_KEY` for an OpenAI-compatible chat endpoint.
+3. Start the server and open http://127.0.0.1:8000.
+
+```bash
+python -m sqlsight
+```
+
 ## How to use it
 
 1. Ask a question in plain language. SQLsight retrieves the datasets that could answer it; inspect them and confirm one.
