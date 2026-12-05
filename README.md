@@ -4,7 +4,7 @@ Steerable text-to-SQL generation via an interactive workflow and data transforma
 
 **Demo video:** https://youtu.be/2ppgmEdrlgI
 
-![SQLsight](docs/sqlsight.png)
+
 
 SQLsight answers a data question with a workflow that you can steer and verify.
 
