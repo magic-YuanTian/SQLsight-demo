@@ -11,7 +11,7 @@ function renderChat() {
     if (!items.length) {
       items.push(h("div", { class: "empty" }, S.datasets.length
         ? `Ask a question about one of the ${S.datasets.length} datasets. You can browse them in the Data panel.`
-        : "No datasets found. Put SQLite files into the databases folder and reload."));
+        : "No datasets found."));
     }
   } else {
     items.push(bubble({ role: "user", text: S.question }));

@@ -1,10 +1,4 @@
-"""Model access.
-
-SQLsight needs one function, text in and text out. Configure it with either
-
-  LLM_COMMAND   a command that reads the prompt on stdin and prints the reply, or
-  LLM_BASE_URL  an OpenAI-compatible chat endpoint, with LLM_MODEL and LLM_API_KEY.
-"""
+"""Model access: one function, text in and text out."""
 import json
 import os
 import re
@@ -25,7 +19,7 @@ def complete(prompt):
         return _command(command, prompt)
     if os.environ.get("LLM_BASE_URL"):
         return _http(prompt)
-    raise ModelError("No model is configured. Set LLM_COMMAND or LLM_BASE_URL.")
+    raise ModelError("No model is configured.")
 
 
 def _command(command, prompt):
