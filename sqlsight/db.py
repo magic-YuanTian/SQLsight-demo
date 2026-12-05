@@ -67,7 +67,10 @@ def _tables(path, mtime):
             "AND name NOT LIKE 'sqlite_%' ORDER BY rowid")]
         tables = []
         for name in names:
-            info = conn.execute(f"PRAGMA table_info({quote(name)})").fetchall()
+            try:
+                info = conn.execute(f"PRAGMA table_info({quote(name)})").fetchall()
+            except sqlite3.Error:
+                continue    # a view that no longer matches its tables
             tables.append({"name": name, "columns": [{"name": c[1], "type": (c[2] or "").upper()} for c in info]})
         return tables
     finally:
