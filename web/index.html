@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SQLsight</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="app">
+    <section class="left">
+      <header class="top">
+        <span class="brand">SQLsight</span>
+        <button class="ghost" id="new-session">New session</button>
+      </header>
+      <div class="chat" id="chat"></div>
+      <form class="ask" id="ask">
+        <input id="ask-input" autocomplete="off" placeholder="Ask a data question…">
+        <button id="ask-send" title="Send" aria-label="Send"></button>
+      </form>
+    </section>
+    <section class="right">
+      <nav class="tabs">
+        <button data-tab="details" class="on">Details</button>
+        <button data-tab="data">Data</button>
+      </nav>
+      <div class="panel" id="details"></div>
+      <div class="panel" id="data" hidden></div>
+    </section>
+  </main>
+  <script src="util.js"></script>
+  <script src="canvas.js"></script>
+  <script src="player.js"></script>
+  <script src="details.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
