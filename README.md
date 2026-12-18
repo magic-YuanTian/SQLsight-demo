@@ -2,7 +2,9 @@
 
 Steerable text-to-SQL generation via an interactive workflow and data transformation animations.
 
-**Demo video:** https://youtu.be/2ppgmEdrlgI
+**Demo Video:** https://youtu.be/2ppgmEdrlgI
+
+**Live Demo:** https://yuan-tian.com/demo/sqlsight
 
 
 
